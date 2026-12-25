@@ -1,352 +1,280 @@
 package com.crowbuilt.app
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Environment
 import android.view.Gravity
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
-import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
     private lateinit var content: LinearLayout
-    private lateinit var bottomBar: LinearLayout
-    private val screens = listOf("المكتبة", "المشغل", "المفضلة")
-    private val purpose = "انشئ مستودع جديد بأسم Mavbnmdoor  ابني تطبيق فكرته عن تحميل الفيديو من اليوتيوب بشكل احترافي وفخم فهم احترافي من الاسم وحده — التطبيق: Vireo الشاشات: المكتبة، المشغل، المفضلة الوظائف: تشغيل فيديو بتحكم كامل، قائمة ومفضلة محفوظة قالب جاهز مفتوح المصدر أولاً يُعدَّل بهويتنا العربية الفخمة (اسم إنجليزي"
-    private var screen = 0
-    private var category = "الكل"
-    private var query = ""
+    private var status: TextView? = null
+    private var progress: ProgressBar? = null
+    private var downloadBtn: Button? = null
+    private val qualities = listOf("أفضل جودة", "720p", "480p", "360p", "صوت فقط")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CrowDesign.loadArabicFont(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(CrowDesign.bg)
-            CrowDesign.rtl(this) }
-        val scroll = ScrollView(this)
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 40, 36, 36) }
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        bottomBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(20, 14, 20, 22)
-            background = CrowDesign.card() }
-        root.addView(bottomBar)
-        setContentView(CrowNav.wrap(this, root))
-        seedIfFirstRun()
-        render()
-    }
-
-    private fun key() = "items_v2"
-    private fun load(): List<String> =
-        getSharedPreferences("workspace", MODE_PRIVATE)
-            .getString(key(), "")!!.split("\n")
-            .filter { it.isNotBlank() }
-    private fun save(items: List<String>) =
-        getSharedPreferences("workspace", MODE_PRIVATE).edit()
-            .putString(key(), items.joinToString("\n")).apply()
-
-    // item = title|value|category|fav|rating
-    private fun parts(item: String): List<String> {
-        val p = item.split("|")
-        return listOf(p.getOrElse(0) { item },
-            p.getOrElse(1) { "" }, p.getOrElse(2) { "عام" },
-            p.getOrElse(3) { "0" }, p.getOrElse(4) { "" })
-    }
-    private fun isStore() = listOf("متجر", "تسوق", "store",
-        "shopping", "منتجات").any { purpose.contains(it, true) }
-    private fun isDreams() = listOf("أحلام", "احلام", "حلم",
-        "dream").any { purpose.contains(it, true) }
-    // 1.97.1: maps purpose is real in the workspace template
-    // (خريطة + موقع/مسار/علامة), never a generic list —
-    // the purpose gate rejected Atlas Maps in CI.
-    private fun isMaps() = listOf("خرائط", "خريطة", "maps",
-        "map", "كنوز").any { purpose.contains(it, true) }
-    private fun favLabel() = when {
-        isStore() -> "السلة"
-        isMaps() -> "المواقع المحفوظة"
-        else -> "المفضلة" }
-
-    private fun seedIfFirstRun() {
-        val prefs = getSharedPreferences("workspace", MODE_PRIVATE)
-        if (prefs.getBoolean("seeded_v2", false)) return
-        prefs.edit().putBoolean("seeded_v2", true).apply()
-        if (load().isNotEmpty()) return
-        val seeds = when {
-            isMaps() -> listOf(
-                "خريطة بغداد — موقع الكنز الأول|33.3|خرائط|0|4.9",
-                "علامة marker عند ضفة دجلة|12|مواقع|0|4.8",
-                "مسار route إلى الباب الذهبي|7|مسارات|0|5.0",
-                "موقع location قمر فوق البحر|21|مواقع|0|4.7",
-                "خريطة البصرة — علامة الميناء|9|خرائط|0|4.8",
-                "مسار الحديقة بعد المطر|4|مسارات|0|4.9")
-            isDreams() -> listOf(
-                "الطيران فوق مدينة مضيئة||رموز|0|4.9",
-                "ماء صافٍ يجري بهدوء||رموز|0|4.8",
-                "باب ذهبي يُفتح على نور||رموز|0|5.0",
-                "قمر مكتمل فوق البحر||رموز|0|4.7",
-                "مفتاح فضي في يدك||رموز|0|4.8",
-                "حديقة بعد المطر||رموز|0|4.9")
-            isStore() -> listOf(
-                "سماعات لاسلكية فاخرة|149|إلكترونيات|0|4.9",
-                "ساعة ذكية رياضية|229|إلكترونيات|0|4.8",
-                "حقيبة جلدية أنيقة|189|أزياء|0|4.9",
-                "عطر شرقي فخم|119|جمال|0|5.0",
-                "حذاء رياضي خفيف|139|أزياء|0|4.7",
-                "مصباح مكتب ذكي|79|المنزل|0|4.8")
-            listOf("مطعم", "طعام", "أكل", "food", "restaurant")
-                .any { purpose.contains(it, true) } -> listOf(
-                "برغر لحم فاخر|18|رئيسي|0|4.9",
-                "بيتزا نابوليتانا|22|رئيسي|0|4.8",
-                "سلطة سيزر|12|مقبلات|0|4.7",
-                "تشيز كيك التوت|9|حلويات|0|5.0",
-                "عصير برتقال طازج|6|مشروبات|0|4.8",
-                "باستا ألفريدو|20|رئيسي|0|4.9")
-            else -> listOf(
-                "البدء بالمهمة الأولى|1|اليوم|0|",
-                "مراجعة التقدم الأسبوعي|2|الأسبوع|0|",
-                "هدف هذا الشهر|3|أهداف|0|",
-                "فكرة تستحق التنفيذ|4|أفكار|0|")
+            setBackgroundColor(CrowDesign.bg); setPadding(36, 48, 36, 36)
         }
-        save(seeds)
-    }
-
-    private fun label(t: String, size: Float = 16f,
-                      color: Int = CrowDesign.dim,
-                      bold: Boolean = false) =
-        TextView(this).apply { text = t; textSize = size
-            setTextColor(color)
-            typeface = if (bold) CrowDesign.arabicFontBold
-                else CrowDesign.arabicFont
-            setPadding(0, 10, 0, 6) }
-
-    private fun animateIn(view: View, index: Int) {
-        view.alpha = 0f; view.translationY = 46f
-        view.animate().alpha(1f).translationY(0f)
-            .setDuration(420).setStartDelay(index * 55L).start()
-    }
-
-    private fun render() {
-        content.removeAllViews()
-        // Cinematic hero
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = CrowDesign.hero()
-            setPadding(40, 44, 40, 44) }
-        hero.addView(ImageView(this).apply {
-            setImageDrawable(CrowDesign.iconDrawable("spark", 110))
-            layoutParams = LinearLayout.LayoutParams(110, 110) })
-        hero.addView(label("Vireo", 32f,
-            CrowDesign.text, true))
-        hero.addView(label(screens[screen] + " • تجربة فخمة " +
-            "سريعة، بحث وتصنيفات وبطاقات احترافية",
-            16f, CrowDesign.text))
-        content.addView(hero); animateIn(hero, 0)
-        // Search
-        val search = EditText(this).apply {
-            hint = "ابحث هنا…"; setText(query)
-            setTextColor(CrowDesign.text)
-            setHintTextColor(CrowDesign.dim)
-            background = CrowDesign.input()
-            typeface = CrowDesign.arabicFont
-            setPadding(28, 24, 28, 24) }
-        val searchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 22, 0, 6) }
-        searchRow.addView(search, LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        searchRow.addView(Button(this).apply {
-            text = "بحث"; textSize = 17f
-            typeface = CrowDesign.arabicFontBold
-            setTextColor(CrowDesign.text)
-            background = CrowDesign.primary()
-            setCompoundDrawablesWithIntrinsicBounds(
-                CrowDesign.iconDrawable("search"), null, null, null)
-            setOnClickListener {
-                query = search.text.toString().trim(); render() } })
-        content.addView(searchRow); animateIn(searchRow, 1)
-        // Category chips
-        val all = load()
-        val cats = listOf("الكل") + all.map { parts(it)[2] }
-            .distinct()
-        val chipRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL }
-        cats.forEach { cat ->
-            chipRow.addView(Button(this).apply {
-                text = cat; textSize = 15f
+        root.addView(TextView(this).apply {
+            text = "Vireo"; textSize = 30f
+            setTextColor(CrowDesign.accent); gravity = Gravity.CENTER
+        })
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("تحميل", "التحميلات", "السجل").forEachIndexed { i, label ->
+            tabs.addView(Button(this).apply {
+                text = label; textSize = 17f
                 typeface = CrowDesign.arabicFontBold
-                setTextColor(CrowDesign.text)
-                background = CrowDesign.chip(cat == category)
-                setOnClickListener { category = cat; render() } }) }
-        content.addView(HorizontalScrollView(this).apply {
-            addView(chipRow); setPadding(0, 8, 0, 8) })
-        // Add form
-        val title = EditText(this).apply {
-            hint = when {
-                isMaps() -> "اسم الموقع أو العلامة على الخريطة…"
-                isDreams() -> "اكتب حلمك أو رمزه…"
-                else -> "عنوان جديد" }
-            setTextColor(CrowDesign.text)
-            setHintTextColor(CrowDesign.dim)
-            background = CrowDesign.input()
-            typeface = CrowDesign.arabicFont
-            setPadding(28, 22, 28, 22) }
-        val value = EditText(this).apply {
-            hint = when {
-                isStore() -> "السعر"
-                isMaps() -> "مسافة المسار بالكيلومتر اختيارية"
-                isDreams() -> "معنى أو ملاحظة اختيارية"
-                else -> "قيمة رقمية اختيارية" }
-            setTextColor(CrowDesign.text)
-            setHintTextColor(CrowDesign.dim)
-            background = CrowDesign.input()
-            typeface = CrowDesign.arabicFont
-            setPadding(28, 22, 28, 22) }
-        content.addView(title); content.addView(value)
-        content.addView(Button(this).apply {
-            text = "إضافة وحفظ"; textSize = 18f
-            typeface = CrowDesign.arabicFontBold
-            setTextColor(CrowDesign.text)
-            background = CrowDesign.primary(); minHeight = 140
-            setOnClickListener {
-                val t = title.text.toString().trim()
-                if (t.isNotEmpty()) {
-                    save(load() + t + "|" +
-                        value.text.toString().trim() + "|" +
-                        (if (category == "الكل") "عام"
-                            else category) + "|0|")
-                    Toast.makeText(this@MainActivity,
-                        "انحفظ ✓", Toast.LENGTH_SHORT).show()
-                    render() } } })
-        // Stats + states
-        val shown = all.filter {
-            (category == "الكل" || parts(it)[2] == category) &&
-                AppLogic.matches(query, parts(it)[0]) }
-        val total = AppLogic.total(all.mapNotNull {
-            parts(it)[1].toDoubleOrNull() })
-        content.addView(label("العناصر: " + all.size +
-            " • المجموع: " + total + " • " + favLabel() + ": " +
-            all.count { parts(it)[3] == "1" },
-            17f, CrowDesign.success, true))
-        if (shown.isEmpty()) {
-            val empty = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = CrowDesign.card()
-                setPadding(40, 60, 40, 60)
-                gravity = Gravity.CENTER }
-            empty.addView(label("✦", 40f, CrowDesign.gold, true)
-                .apply { gravity = Gravity.CENTER })
-            empty.addView(label(
-                if (all.isEmpty()) "لا عناصر بعد — أضف أول عنصر"
-                else "لا نتائج مطابقة — جرّب بحثاً أو تصنيفاً آخر",
-                17f, CrowDesign.text, true)
-                .apply { gravity = Gravity.CENTER })
-            content.addView(empty); animateIn(empty, 2)
-        }
-        // Two-column luxury card grid
-        shown.chunked(2).forEachIndexed { rowIndex, pair ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL }
-            pair.forEach { item ->
-                val p = parts(item)
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = CrowDesign.card()
-                    setPadding(18, 18, 18, 18)
-                    layoutParams = LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { setMargins(8, 8, 8, 8) }
-                    setOnClickListener { detail(item) } }
-                val art = ImageView(this).apply {
-                    setImageDrawable(CrowDesign.iconDrawable(
-                        if (isStore()) "cart" else "star", 120))
-                    scaleType = ImageView.ScaleType.CENTER
-                    background = CrowDesign.art(p[0].hashCode())
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, 220) }
-                card.addView(art)
-                card.addView(label(p[0], 18f,
-                    CrowDesign.text, true))
-                card.addView(label(p[2] +
-                    if (p[4].isNotBlank()) " • ★ " + p[4] else "",
-                    14f, CrowDesign.gold))
-                if (p[1].isNotBlank())
-                    card.addView(label(
-                        if (isStore()) "$" + p[1] else p[1],
-                        19f, CrowDesign.success, true))
-                card.addView(Button(this).apply {
-                    text = if (p[3] == "1")
-                        "✓ في " + favLabel()
-                        else "أضف إلى " + favLabel()
-                    textSize = 15f
-                    typeface = CrowDesign.arabicFontBold
-                    setTextColor(CrowDesign.text)
-                    background = if (p[3] == "1")
-                        CrowDesign.primary()
-                        else CrowDesign.ghost()
-                    setOnClickListener { toggleFav(item) } })
-                row.addView(card); animateIn(card, rowIndex + 2)
-            }
-            if (pair.size == 1) row.addView(View(this),
-                LinearLayout.LayoutParams(0, 1, 1f))
-            content.addView(row)
-        }
-        renderBottom()
-    }
-
-    private fun toggleFav(item: String) {
-        val p = parts(item).toMutableList()
-        p[3] = if (p[3] == "1") "0" else "1"
-        save(load().map { if (it == item) p.joinToString("|")
-            else it })
-        render()
-    }
-
-    private fun detail(item: String) {
-        val p = parts(item)
-        AlertDialog.Builder(this)
-            .setTitle(p[0])
-            .setMessage("التصنيف: " + p[2] +
-                (if (p[1].isNotBlank())
-                    "\nالقيمة: " + p[1] else "") +
-                (if (p[4].isNotBlank())
-                    "\nالتقييم: ★ " + p[4] else ""))
-            .setPositiveButton(
-                if (p[3] == "1") "إزالة من " + favLabel()
-                else "أضف إلى " + favLabel()) { _, _ ->
-                toggleFav(item) }
-            .setNegativeButton("حذف") { _, _ ->
-                save(load().filter { it != item }); render() }
-            .setNeutralButton("إغلاق", null)
-            .show()
-    }
-
-    private fun renderBottom() {
-        bottomBar.removeAllViews()
-        screens.forEachIndexed { i, label ->
-            bottomBar.addView(Button(this).apply {
-                text = label; textSize = 15f
-                typeface = CrowDesign.arabicFontBold
-                setTextColor(CrowDesign.text)
-                background = CrowDesign.chip(i == screen)
-                setCompoundDrawablesWithIntrinsicBounds(
-                    CrowDesign.iconDrawable(
-                        listOf("home", "chart", "heart",
-                            "spark").getOrElse(i) { "spark" }),
-                    null, null, null)
+                setTextColor(CrowDesign.text); background = CrowDesign.ghost()
                 layoutParams = LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    screen = i; category = "الكل"; render() } }) }
+                setOnClickListener { showScreen(i) }
+            })
+        }
+        root.addView(tabs)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(content) })
+        setContentView(root); showScreen(0)
+    }
+
+    private fun label(t: String, size: Float = 16f, color: Int = CrowDesign.dim) =
+        TextView(this).apply { text = t; textSize = size; setTextColor(color)
+            setPadding(0, 14, 0, 6) }
+
+    private fun showScreen(i: Int) {
+        content.removeAllViews()
+        when (i) { 0 -> screenDownload(); 1 -> screenDownloads(); else -> screenHistory() }
+    }
+
+    private fun screenDownload() {
+        content.addView(label("رابط الفيديو", 18f, CrowDesign.text))
+        val urlInput = EditText(this).apply {
+            hint = "الصق رابط يوتيوب هنا"; setTextColor(CrowDesign.text)
+            background = CrowDesign.input(); setPadding(24, 20, 24, 20)
+            setHintTextColor(CrowDesign.dim); setSingleLine(true)
+        }
+        content.addView(urlInput)
+        content.addView(label("الجودة", 18f, CrowDesign.text))
+        val quality = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item, qualities)
+        }
+        content.addView(quality)
+        progress = ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0; visibility = View.GONE
+        }
+        content.addView(progress)
+        status = label("جاهز. نزّل فقط ما تملك حق تنزيله أو يسمح به صاحب الحقوق؛ " +
+            "المقاطع الخاصة/المقيدة قد ترفضها يوتيوب ولا نتجاوز حمايتها.")
+        content.addView(status)
+        downloadBtn = Button(this).apply {
+            text = "تحميل"; textSize = 20f
+            typeface = CrowDesign.arabicFontBold
+            setTextColor(CrowDesign.text); background = CrowDesign.primary()
+            minHeight = 150
+            setOnClickListener {
+                startDownload(urlInput.text.toString().trim(),
+                    quality.selectedItemPosition)
+            }
+        }
+        content.addView(downloadBtn)
+    }
+
+    private fun downloadsDir(): File =
+        File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "CrowTube")
+            .apply { mkdirs() }
+
+    private fun screenDownloads() {
+        val files = downloadsDir().listFiles()?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+        if (files.isEmpty()) {
+            content.addView(label("لا تحميلات بعد. نزّل أول فيديو من شاشة تحميل."))
+            return
+        }
+        files.forEach { f ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, 12, 0, 12)
+            }
+            row.addView(TextView(this).apply {
+                text = f.name + "\n" + (f.length() / 1024) + "KB"
+                setTextColor(CrowDesign.text); textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "حذف"; setTextColor(CrowDesign.text)
+                background = CrowDesign.ghost()
+                setOnClickListener { f.delete(); showScreen(1) }
+            })
+            content.addView(row)
+        }
+    }
+
+    private fun historyItems(): List<String> =
+        getSharedPreferences("crowtube", MODE_PRIVATE)
+            .getString("history", "")!!.split("\n").filter { it.isNotBlank() }
+
+    private fun screenHistory() {
+        val items = historyItems()
+        if (items.isEmpty()) {
+            content.addView(label("السجل فارغ بعد."))
+            return
+        }
+        items.forEach { content.addView(label(it, 15f, CrowDesign.text)) }
+        content.addView(Button(this).apply {
+            text = "مسح السجل"; setTextColor(CrowDesign.text)
+            background = CrowDesign.ghost()
+            setOnClickListener {
+                getSharedPreferences("crowtube", MODE_PRIVATE).edit()
+                    .remove("history").apply(); showScreen(2)
+            }
+        })
+    }
+
+    private fun videoId(url: String): String? {
+        val m = Regex("(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{6,})")
+            .find(url) ?: return null
+        return m.groupValues[1]
+    }
+
+    private data class Fmt(val url: String, val height: Int, val audio: Boolean)
+
+    private fun fetchFormats(id: String): Pair<String, List<Fmt>> {
+        val clients = listOf(
+            Triple("ANDROID_VR", "1.56.21",
+                "com.google.android.apps.youtube.vr.oculus/1.56.21"),
+            Triple("ANDROID", "19.09.37", "com.google.android.youtube/19.09.37"),
+            Triple("IOS", "19.09.3", "com.google.ios.youtube/19.09.3"))
+        var reason = ""
+        for ((client, version, ua) in clients) {
+            try {
+                val body = JSONObject().put("videoId", id).put("context",
+                    JSONObject().put("client", JSONObject()
+                        .put("clientName", client).put("clientVersion", version)
+                        .put("hl", "en").put("gl", "US"))).toString()
+                val conn = URL("https://www.youtube.com/youtubei/v1/player" +
+                    "?prettyPrint=false").openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"; conn.doOutput = true
+                conn.connectTimeout = 30000; conn.readTimeout = 30000
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("User-Agent", ua)
+                conn.outputStream.use { it.write(body.toByteArray()) }
+                val resp = conn.inputStream.bufferedReader().readText()
+                conn.disconnect()
+                val root = JSONObject(resp)
+                val title = root.optJSONObject("videoDetails")
+                    ?.optString("title") ?: ""
+                val sd = root.optJSONObject("streamingData")
+                val out = mutableListOf<Fmt>()
+                val muxed = sd?.optJSONArray("formats")
+                if (muxed != null) for (i in 0 until muxed.length()) {
+                    val f = muxed.getJSONObject(i)
+                    if (f.optString("url").isNotBlank())
+                        out.add(Fmt(f.optString("url"), f.optInt("height"), false))
+                }
+                val adaptive = sd?.optJSONArray("adaptiveFormats")
+                if (adaptive != null) for (i in 0 until adaptive.length()) {
+                    val f = adaptive.getJSONObject(i)
+                    if (f.optString("url").isNotBlank() &&
+                        f.optString("mimeType").startsWith("audio/mp4"))
+                        out.add(Fmt(f.optString("url"), 0, true))
+                }
+                if (out.isNotEmpty()) return title to out
+                reason = root.optJSONObject("playabilityStatus")
+                    ?.optString("reason") ?: reason
+            } catch (e: Exception) { reason = e.message ?: client }
+        }
+        throw IllegalStateException("تعذّر جلب بث الفيديو" +
+            if (reason.isNotBlank()) " (" + reason + ")" else "" +
+            ". قد يكون خاصاً/مقيداً أو يوتيوب منع هذا الجهاز.")
+    }
+
+    private fun startDownload(url: String, qualityIndex: Int) {
+        val id = videoId(url)
+        if (id == null) { status?.text = "رابط يوتيوب غير مفهوم."; return }
+        downloadBtn?.isEnabled = false
+        progress?.visibility = View.VISIBLE; progress?.progress = 0
+        status?.text = "جارٍ جلب معلومات الفيديو…"
+        Thread {
+            try {
+                val (title, formats) = fetchFormats(id)
+                val target = listOf(0, 720, 480, 360, -1)[qualityIndex]
+                val chosen = if (target == -1)
+                    formats.firstOrNull { it.audio }
+                else formats.filter { !it.audio }
+                    .sortedByDescending { it.height }
+                    .firstOrNull { target == 0 || it.height <= target }
+                    ?: formats.firstOrNull { !it.audio }
+                if (chosen == null)
+                    throw IllegalStateException("لا صيغة تنزيل متاحة لهذه الجودة.")
+                val safe = title.ifBlank { id }
+                    .replace(Regex("[^\\p{L}\\p{N} _-]"), "").take(60)
+                    .ifBlank { id }
+                val file = File(downloadsDir(),
+                    safe + if (chosen.audio) ".m4a" else ".mp4")
+                val conn = URL(chosen.url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 30000; conn.readTimeout = 120000
+                conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile Safari/537.36")
+                if (conn.responseCode !in 200..299)
+                    throw IllegalStateException("فشل التنزيل HTTP " + conn.responseCode)
+                val total = conn.contentLengthLong
+                var done = 0L
+                conn.inputStream.buffered().use { input ->
+                    file.outputStream().buffered().use { out ->
+                        val buf = ByteArray(1024 * 1024); var r = input.read(buf)
+                        while (r > 0) {
+                            out.write(buf, 0, r); done += r
+                            val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                            runOnUiThread {
+                                progress?.progress = pct
+                                status?.text = "جارٍ التحميل " + pct + "% — " +
+                                    (done / 1024) + "KB"
+                            }
+                            r = input.read(buf)
+                        }
+                    }
+                }
+                conn.disconnect()
+                if (!file.exists() || file.length() < 10000) {
+                    file.delete()
+                    throw IllegalStateException("التنزيل لم يكتمل بملف صالح.")
+                }
+                val entry = title.ifBlank { id } + " — " + file.name +
+                    " (" + (file.length() / 1024) + "KB)"
+                val prefs = getSharedPreferences("crowtube", MODE_PRIVATE)
+                prefs.edit().putString("history",
+                    (listOf(entry) + historyItems()).take(100)
+                        .joinToString("\n")).apply()
+                runOnUiThread {
+                    progress?.progress = 100
+                    status?.text = "اكتمل التحميل ✓ " + entry +
+                        "\nتجده في شاشة التحميلات."
+                    downloadBtn?.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status?.text = "فشل: " + (e.message ?: "خطأ غير معروف")
+                    downloadBtn?.isEnabled = true
+                }
+            }
+        }.start()
     }
 }
